@@ -1,0 +1,17 @@
+{
+  "name": "trista-ai-studio",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "build": "node build.mjs",
+    "test": "node tests/run-unit.mjs"
+  },
+  "dependencies": {
+    "@huggingface/transformers": "^4.3.2",
+    "@mediabunny/aac-encoder": "^1.66.7",
+    "esbuild": "^0.28.2",
+    "mediabunny": "^1.66.7",
+    "opencc-js": "^1.4.2"
+  }
+}
