@@ -1,6 +1,6 @@
 // 離線快取：App 本身的檔案存在手機裡，沒有網路也能打開使用。
 // （AI 模型由 transformers.js 自己存在瀏覽器快取，不在這裡處理）
-const VERSION = '0.1.0-mxmnhqd4';
+const VERSION = '0.1.0-mxpeifdd';
 const CACHE = 'trista-app-' + VERSION;
 
 self.addEventListener('install', (e) => {
