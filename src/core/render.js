@@ -10,6 +10,8 @@ import { layout } from './matcher.js';
 import { sourceFiles, styleFor, timemap, voiceTrack, saveProject, loadProject } from './project.js';
 import { db, getFile, saveFile } from './store.js';
 import { drawSubtitle, outputLines, toSRT } from './subtitles.js';
+import { drawLine, drawTitle, lookOf, lookFonts } from './look.js';
+import { registerUserFonts } from './fonts.js';
 
 export const ASPECTS = { '9:16': [9, 16], '16:9': [16, 9], '1:1': [1, 1] };
 
@@ -160,7 +162,10 @@ export async function render(pid, opt = {}) {
   // ---- 字幕與素材
   const st = await styleFor(p);
   const lines = outputLines(p.lines, tmap);
-  await loadFont(st, lines.map((l) => l.text).join(''));
+  const look = lookOf(tpl);
+  await registerUserFonts();
+  const allText = lines.map((l) => l.text).join('') + (look.title?.text || '');
+  for (const fam of lookFonts(look, st)) await loadFont({ ...st, font: fam }, allText);
   const shots = layout(p, tmap);
   const readers = new Map();
   const readerFor = async (sh) => {
@@ -239,9 +244,10 @@ export async function render(pid, opt = {}) {
       }
     }
     if (tpl.subtitle.enabled !== false && tpl.subtitle.burn !== false) {
-      const ln = lines.find((l) => T >= l.start && T < l.end);
-      if (ln) drawSubtitle(ctx, W, H, ln, st, T - ln.start, ln.end - ln.start);
+      const li = lines.findIndex((l) => T >= l.start && T < l.end);
+      if (li >= 0) drawLine(ctx, W, H, lines[li], st, look, li, T - lines[li].start, lines[li].end - lines[li].start);
     }
+    drawTitle(ctx, W, H, look, st, T);
     await vsrc.add(T, 1 / fps);
     if (n % fps === 0) { await pushAudio(T + 1.5); onProgress('輸出影片', n / totalFrames); check(); }
   };

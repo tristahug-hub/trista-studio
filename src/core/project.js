@@ -6,6 +6,7 @@ import { decodeMono, kindOf, probe } from './media.js';
 import { deepMerge, STYLE_DEFAULTS } from './presets.js';
 import { db, fingerprint, getFile, saveFile, removeFile, kvGet } from './store.js';
 import { buildLines } from './subtitles.js';
+import { autoQuotes, lookOf } from './look.js';
 import { keepSegments, TimeMap } from './timeline.js';
 import { getStyle, getTemplate } from './library.js';
 
@@ -32,8 +33,9 @@ export async function deleteProject(p) {
 /**
  * 建立專案：把原始檔「複製」一份到 App 儲存空間（原檔不動），以便關掉網頁後還能繼續。
  */
-export async function createProject({ video, audio, templateId, name }, onProgress = () => {}) {
-  const tpl = await getTemplate(templateId);
+export async function createProject({ video, audio, templateId, name, overrides }, onProgress = () => {}) {
+  let tpl = await getTemplate(templateId);
+  if (overrides) tpl = { ...deepMerge(tpl, overrides), id: tpl.id };
   const main = video || audio;
   const id = newId();
   const keepCopy = await kvGet('keep_source_copy', true);
@@ -169,7 +171,11 @@ export async function styleFor(p) {
 
 export async function rebuildLines(p) {
   const st = await styleFor(p);
+  const old = new Map((p.lines || []).filter((l) => l.kind_manual).map((l) => [Math.round(l.s * 10), l.kind]));
   p.lines = buildLines(p.words, p.cuts, p.template.subtitle, st.max_chars || 14);
+  // 保留手動設定的金句／字卡
+  for (const l of p.lines) { const k = old.get(Math.round(l.s * 10)); if (k !== undefined) { l.kind = k || undefined; l.kind_manual = true; } }
+  autoQuotes(p.lines, lookOf(p.template));
 }
 
 export function timemap(p) {

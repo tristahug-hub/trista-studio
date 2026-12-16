@@ -117,7 +117,7 @@ nav.tabs a.on { color: var(--tea-d); font-weight: 700; }
 .cutrow { display: flex; gap: 10px; align-items: center; padding: 10px 0; border-bottom: 1px solid var(--line); }
 .cutrow .grow { flex: 1; }
 .cutrow .k { font-size: 12px; color: var(--muted); }
-.line-ed { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px dashed var(--line); }
+.line-ed { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; gap: 8px; align-items: center; padding: 6px 0; border-bottom: 1px dashed var(--line); }
 .line-ed .t { font-size: 12px; color: var(--muted); font-variant-numeric: tabular-nums; }
 .line-ed input { padding: 8px 10px; }
 .shot { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 10px; padding: 10px 0; border-bottom: 1px solid var(--line); }
@@ -131,3 +131,20 @@ nav.tabs a.on { color: var(--tea-d); font-weight: 700; }
 .empty { text-align: center; padding: 26px 10px; color: var(--muted); }
 .drop { border: 2px dashed var(--caramel); border-radius: 16px; padding: 18px; text-align: center; background: #FFF8F0; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* 剪輯前設定選單 */
+#setup .q { font-weight: 700; margin: 18px 0 8px; font-size: 15px; }
+.opts { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.opts.one { grid-template-columns: 1fr; }
+.opt { display: flex; gap: 10px; align-items: flex-start; text-align: left; background: #fff; border: 1.5px solid var(--line); border-radius: 16px; padding: 12px 12px; font: inherit; color: var(--ink); cursor: pointer; min-height: 64px; }
+.opt i { font-style: normal; font-weight: 800; min-width: 22px; font-size: 17px; line-height: 1.3; }
+.opt b { display: block; font-size: 16px; }
+.opt small { display: block; color: var(--muted); font-size: 12.5px; margin-top: 2px; line-height: 1.35; }
+.opt.on { border-color: var(--tea); background: #FBF1E6; box-shadow: inset 0 0 0 1.5px var(--tea); }
+.opt .sw { display: flex; }
+.opt .sw em { width: 30px; height: 30px; border-radius: 50%; border: 2px solid #6b5a4c; display: block; }
+.opt .sw em + em { margin-left: -10px; }
+.pairrow { background: #fff; border: 1px solid var(--line); border-radius: 12px; padding: 10px; margin-bottom: 8px; font-size: 14px; }
+.pairrow select { margin-top: 6px; }
+.sticky-actions { position: sticky; bottom: -1px; background: var(--card, #FFFBF6); padding: 12px 0 4px; margin-top: 16px; gap: 10px; }
+.line-ed select.kind { width: auto; flex: none; padding: 6px; font-size: 13px; }

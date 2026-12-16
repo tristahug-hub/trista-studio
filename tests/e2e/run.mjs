@@ -92,7 +92,7 @@ const save = (name, b64) => { const f = join(OUT, name); writeFileSync(f, Buffer
 // ---- 1. 口播：直視鏡頭口播模板（剪空白／贅字／口吃、1.1 倍速、9:16、字幕、素材）
 const talk = await fileFrom(['talk.mp4']);
 let t0 = Date.now();
-await page.evaluate(async (fs) => { await window.trista.startJobs(fs, 'direct_talk'); }, talk);
+await page.evaluate(async (fs) => { await window.trista.startJobs(fs, 'direct_talk', { setup: false }); }, talk);
 let jobs = await waitJobs();
 const j1 = jobs.find((j) => j.kind === 'process');
 check('口播任務完成', j1?.status === 'done', `${j1?.status} ${j1?.error || ''} ${((Date.now() - t0) / 1000).toFixed(1)}s`);
@@ -159,12 +159,83 @@ await page.waitForTimeout(800);
 const after = await page.evaluate((id) => window.trista.api.loadProject(id).then((p) => p.cuts.find((c) => c.text === '呃').status), pid);
 check('點字還原被刪的片段', before === 'cut' && after === 'keep', `${before} → ${after}`);
 
+// ---- 3b. 檔名不同也能配對影片＋旁白
+const pairT = await fileFrom(['talk.mp4', '旁白.m4a']);
+const pr2 = await page.evaluate((fs) => window.trista.pairFiles(fs).map((p) => [p.video?.name, p.audio?.name]), pairT);
+check('檔名不同的影片與旁白自動配對', pr2.length === 1 && pr2[0][0] === 'talk.mp4' && pr2[0][1] === '旁白.m4a', JSON.stringify(pr2));
+
+// ---- 3c. 匯入購買的字型
+await page.goto('http://localhost:8812/#home');
+await page.waitForFunction(() => window.trista);
+const fontF = await fileFrom(['測試字型.ttc']);
+const fr = await page.evaluate((fs) => window.trista.fonts.importFonts(fs), fontF);
+check('匯入字型並讀出中文名稱', fr.added.length === 1 && /文泉/.test(fr.added[0]), JSON.stringify(fr));
+const fam = fr.added[0];
+const fontOk = await page.evaluate((f) => [...document.fonts].some((x) => x.family.replace(/"/g, '') === f && x.status === 'loaded'), fam);
+check('匯入的字型可使用', fontOk);
+
+// ---- 3d. 剪輯前設定選單（實際點選）
+const talk2 = await fileFrom(['talk.mp4']);
+await page.evaluate((fs) => { window.__setupDone = window.trista.startJobs(fs, 'direct_talk').then(() => true); }, talk2);
+await page.waitForSelector('#setup .opt');
+const clickOpt = (g, v) => page.click(`#setup .opt[data-g="${g}"][data-v="${v}"]`);
+await clickOpt('speed', '1.2');
+await clickOpt('pace', 'natural');
+await clickOpt(`font:${fam}`, 'title');
+await clickOpt(`font:${fam}`, 'quote');
+await clickOpt('palette', 'blue_yellow');
+await clickOpt('aspect', '9:16');
+await page.fill('#ttl', '咖啡的三個秘密');
+await page.screenshot({ path: join(OUT, '06_setup_menu.png'), fullPage: false });
+await page.evaluate(() => document.querySelector('#setup').scrollIntoView());
+const sheetEl = await page.$('.sheet');
+await page.setViewportSize({ width: 390, height: 3400 });
+await page.waitForTimeout(300);
+await page.screenshot({ path: join(OUT, '06_setup_menu_full.png') });
+await page.setViewportSize({ width: 390, height: 844 });
+await page.click('#ok');
+await page.waitForSelector('.sheet [data-ok]', { timeout: 5000 }).then(() => page.click('.sheet [data-ok]')).catch(() => {});
+await page.waitForFunction(() => window.__setupDone);
+jobs = await waitJobs();
+const j3 = jobs.filter((j) => j.kind === 'process').sort((a, b) => b.created - a.created)[0];
+check('選單設定後完成剪輯', j3.status === 'done', `${j3.status} ${j3.error || ''}`);
+const p3 = await page.evaluate((id) => window.trista.api.loadProject(id), j3.project_id);
+check('選單選擇有套用', p3.template.speed === 1.2 && p3.template.look.palette === 'blue_yellow' && p3.template.look.fonts.title === fam && p3.template.look.title.text === '咖啡的三個秘密' && p3.template.cut.pause_max === 1.1,
+  JSON.stringify({ speed: p3.template.speed, look: p3.template.look, pause: p3.template.cut.pause_max }));
+const remembered = await page.evaluate(() => window.trista.db.get('kv', 'my_look').then((r) => r?.value));
+check('記住習慣的風格', remembered?.palette === 'blue_yellow' && remembered?.speed === 1.2, JSON.stringify(remembered));
+// 把一句設成字卡、一句設成金句再輸出
+await page.evaluate(async (id) => {
+  const p = await window.trista.api.loadProject(id);
+  p.lines[1].kind = 'quote'; p.lines[1].kind_manual = true;
+  p.lines[2].kind = 'card'; p.lines[2].kind_manual = true;
+  await window.trista.api.saveProject(p);
+  await window.trista.jobs.addJob('render', id, {});
+}, j3.project_id);
+await waitJobs();
+out = await pullOutput(j3.project_id);
+const f3 = save('look_9x16.mp4', out.mp4);
+const tl3 = JSON.parse(Buffer.from(out.tl, 'base64').toString());
+const findLine = (k) => (tl3.subtitles || tl3.lines || []).find((l) => l.kind === k);
+console.log('  timeline keys', Object.keys(tl3).join(','));
+for (const t of [0.8, 2.0]) execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', String(t), '-i', f3, '-frames:v', '1', '-vf', 'scale=270:-1', join(OUT, `look_frame_${t}s.png`)]);
+const lines3 = await page.evaluate(async (id) => { const p = await window.trista.api.loadProject(id); const tm = window.trista.api.timemap(p); return p.lines.map((l) => ({ k: l.kind, t: tm.map(l.s), e: tm.map(l.e), text: l.text })); }, j3.project_id);
+console.log('  lines', JSON.stringify(lines3));
+for (const l of lines3.filter((x) => x.k)) execFileSync('ffmpeg', ['-y', '-loglevel', 'error', '-ss', String(((l.t + l.e) / 2).toFixed(2)), '-i', f3, '-frames:v', '1', '-vf', 'scale=270:-1', join(OUT, `look_${l.k}.png`)]);
+// 編輯器畫面：字幕分頁（含種類選單）與設定分頁
+await page.goto(`http://localhost:8812/#p-${j3.project_id}`);
+await page.waitForSelector('#seg');
+await page.click('#seg [data-t="subs"]'); await page.waitForTimeout(400);
+await page.screenshot({ path: join(OUT, '07_editor_subs_kind.png'), fullPage: true });
+await page.click('#seg [data-t="opts"]'); await page.waitForTimeout(600);
+await page.screenshot({ path: join(OUT, '07_editor_opts_look.png'), fullPage: true });
+
 // ---- 4. 旁白模式：女性成長模板（旁白＋素材組成畫面＋背景音樂）
 await page.goto('http://localhost:8812/#home');
 await page.waitForFunction(() => window.trista);
 const vo = await fileFrom(['旁白.m4a']);
 t0 = Date.now();
-await page.evaluate(async (fs) => { await window.trista.startJobs(fs, 'women_growth'); }, vo);
+await page.evaluate(async (fs) => { await window.trista.startJobs(fs, 'women_growth', { setup: false }); }, vo);
 jobs = await waitJobs();
 const j2 = jobs.find((j) => j.kind === 'process' && j.project_id !== pid);
 check('旁白任務完成', j2?.status === 'done', `${j2?.status} ${j2?.error || ''} ${((Date.now() - t0) / 1000).toFixed(1)}s`);
@@ -181,6 +252,7 @@ check('有背景音樂', /RMS level dB: -[1-3]\d/.test(astats), astats);
 
 // ---- 5. 其他頁面
 for (const h of ['assets', 'templates', 'templates/parenting', 'styles', 'styles/sale', 'projects', 'settings']) {
+  if (h === 'styles/sale') await page.waitForTimeout(500);
   await page.goto(`http://localhost:8812/#${h}`);
   await page.waitForTimeout(900);
   await page.screenshot({ path: join(OUT, `05_${h.replace('/', '_')}.png`), fullPage: true });

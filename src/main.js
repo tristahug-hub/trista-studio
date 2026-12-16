@@ -6,6 +6,10 @@ import { addJob, cancelJob, clearFinished, listJobs, onJobs, recover, retryJob }
 import { db, kvGet, kvSet, requestPersist, storageInfo, getFile } from './core/store.js';
 import { kindOf } from './core/media.js';
 import { renderEditor } from './ui/editor.js';
+import { setupSheet, pairFiles } from './ui/setup.js';
+import { choiceToOverrides } from './core/look.js';
+import { registerUserFonts } from './core/fonts.js';
+import * as fonts from './core/fonts.js';
 import { renderAssets, renderTemplates } from './ui/library-pages.js';
 import * as api from './core/project.js';
 import * as jobs from './core/jobs.js';
@@ -64,7 +68,7 @@ async function renderHome(el) {
       <p class="muted small" id="wf"></p>
       <label class="f">2. 選擇影片或旁白音檔（可一次選多支，會依序處理）</label>
       <button class="btn big" id="pick">選擇影片／音檔</button>
-      <p class="muted small">小技巧：影片和另外錄的旁白音檔「檔名相同」時（例如 開箱.mov ＋ 開箱.m4a），會自動用旁白取代影片原音並對齊。</p>
+      <p class="muted small">小技巧：影片和另外錄的旁白一起選，會自動配對並對齊（不用改檔名），選完會先跳出「剪輯前設定」選單。</p>
     </section>
     <section class="card">
       <div class="row"><h3 class="grow">任務進度</h3><button class="btn sm soft" id="clear">清除已完成</button></div>
@@ -116,22 +120,28 @@ async function renderHome(el) {
   drawJobs(await listJobs());
 }
 
-/** 選好檔案 → 配對影片＋旁白 → 建立專案 → 排入佇列 */
-export async function startJobs(files, templateId) {
-  const vids = files.filter((f) => kindOf(f) === 'video');
-  const auds = files.filter((f) => kindOf(f) === 'audio');
-  const stem = (f) => f.name.replace(/\.[^.]+$/, '').toLowerCase();
-  const pairs = vids.map((v) => ({ video: v, audio: auds.find((a) => stem(a) === stem(v)) || null }));
-  for (const a of auds) if (!pairs.some((p) => p.audio === a)) pairs.push({ video: null, audio: a });
+/** 選好檔案 → 剪輯前設定選單（配對、風格）→ 建立專案 → 排入佇列
+ *  opts.setup=false：不顯示選單（測試用）；opts.choice：直接指定選擇 */
+export async function startJobs(files, templateId, opts = {}) {
+  let pairs = pairFiles(files);
   if (!pairs.length) { toast('沒有可用的影片或音檔'); return; }
+  let choice = opts.choice || null;
+  if (opts.setup !== false && !opts.choice) {
+    const r = await setupSheet(files, templateId);
+    if (!r) return;
+    ({ pairs, templateId, choice } = r);
+    await kvSet('default_template', templateId);
+  }
+  const tpl = (await listTemplates()).find((t) => t.id === templateId);
+  const overrides = choice ? choiceToOverrides(choice, tpl) : null;
   // 重複檢查（同一個檔案已處理過）
   const known = new Set((await listProjects()).map((p) => `${p.source.name}|${p.source.size}`));
   let n = 0;
   for (const pr of pairs) {
     const main = pr.video || pr.audio;
-    if (known.has(`${main.name}|${main.size}`) && !(await confirmSheet(`「${main.name}」之前剪過了，要再剪一次嗎？`, '再剪一次'))) continue;
+    if (known.has(`${main.name}|${main.size}`) && opts.setup !== false && !(await confirmSheet(`「${main.name}」之前剪過了，要再剪一次嗎？`, '再剪一次'))) continue;
     toast(`保存原始檔副本：${main.name}`);
-    const p = await createProject({ ...pr, templateId }, () => {});
+    const p = await createProject({ ...pr, templateId, overrides }, () => {});
     await addJob('process', p.id, {});
     n++;
   }
@@ -207,8 +217,9 @@ async function capabilities() {
 // ---------------------------------------------------------------- 啟動
 if ('serviceWorker' in navigator && location.protocol === 'https:') navigator.serviceWorker.register('sw.js').catch(() => {});
 listJobs().then(jobPill);
+registerUserFonts().catch(() => {});
 recover();
 route();
 
 // 給除錯與自動化測試使用
-window.trista = { api, jobs, assets, library, startJobs, db, getFile, kvSet };
+window.trista = { api, jobs, assets, library, fonts, startJobs, pairFiles, db, getFile, kvSet };

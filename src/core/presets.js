@@ -29,6 +29,7 @@ export const BASE_TEMPLATE = {
     strip_punct: true, line_break_gap: 0.6, keywords: [], glossary: [],
   },
   output: { aspect: '9:16', fit: 'blur', quality: 'high', fps: 30, short_side: 1080 },
+  look: { palette: 'none', fonts: {}, title: { text: '', dur: 2.8 }, auto_quotes: false },
 };
 
 const BUILTIN = {

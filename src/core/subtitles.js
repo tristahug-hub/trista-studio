@@ -38,7 +38,7 @@ export function outputLines(lines, tmap) {
   for (const ln of lines) {
     const s = tmap.map(ln.s), e = tmap.map(ln.e);
     if (e - s < 0.08 || !ln.text.trim()) continue;
-    out.push({ id: ln.id, start: s, end: e, text: ln.text });
+    out.push({ id: ln.id, start: s, end: e, text: ln.text, kind: ln.kind });
   }
   out.sort((a, b) => a.start - b.start);
   out.forEach((ln, i) => {

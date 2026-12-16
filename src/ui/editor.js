@@ -3,7 +3,10 @@ import { $, $$, esc, fmtDate, fmtSize, fmtT, toast, sheet, confirmSheet, promptS
 import { loadProject, saveProject, timemap, styleFor, rebuildLines, sourceFiles, deleteProject, changeTemplate, attachFile } from '../core/project.js';
 import { listStyles, listTemplates } from '../core/library.js';
 import { addJob, onJobs, listJobs } from '../core/jobs.js';
-import { outputLines, drawSubtitle } from '../core/subtitles.js';
+import { outputLines } from '../core/subtitles.js';
+import { drawLine, drawTitle, lookOf, lookFonts, PALETTES, ROLES } from '../core/look.js';
+import { registerUserFonts, allFonts } from '../core/fonts.js';
+import { loadFont } from '../core/render.js';
 import { layout, loadAssets, rankForLines, planBroll } from '../core/matcher.js';
 import { getFile, db, removeFile } from '../core/store.js';
 import { outSize, ASPECTS } from '../core/render.js';
@@ -26,12 +29,16 @@ export async function renderEditor(el, pid) {
   let p = await loadProject(pid);
   if (!p) { el.innerHTML = '<div class="notice bad">找不到這個專案</div>'; return; }
   let tab = sessionStorage.getItem('ed-tab') || 'review';
-  let tmap = null, st = null, outL = [], shots = [];
+  let tmap = null, st = null, outL = [], shots = [], look = null;
   const voiceover = () => p.template.workflow === 'voiceover' || !p.source.hasVideo;
 
   const recompute = async () => {
     try { tmap = timemap(p); } catch (e) { tmap = null; }
     st = await styleFor(p);
+    if (!p.template.look) p.template.look = lookOf(p.template);
+    look = lookOf(p.template);
+    await registerUserFonts();
+    for (const fam of lookFonts(look, st)) loadFont({ ...st, font: fam }, p.lines.map((l) => l.text).join('') + (look.title.text || ''));
     outL = tmap ? outputLines(p.lines, tmap) : [];
     shots = tmap ? layout(p, tmap) : [];
     for (const s of shots) if (s.asset_id) s.thumb = await thumbURL(s.asset_id);
@@ -95,8 +102,9 @@ export async function renderEditor(el, pid) {
         if (s.missing) { ctx.fillStyle = 'rgba(160,110,60,.9)'; ctx.font = `700 ${W / 22}px sans-serif`; ctx.fillText('（此句無合適素材）', W * 0.06, H * 0.1); }
       } else if (img?.complete) { const pw = W * 0.42, ph = pw * (W < H ? 4 / 3 : 9 / 16); coverDraw(ctx, img, W - pw - W * 0.05, H * 0.12, pw, ph); }
     }
-    const ln = outL.find((l) => T >= l.start && T < l.end);
-    if (ln && p.template.subtitle.enabled !== false) drawSubtitle(ctx, W, H, ln, st, T - ln.start, ln.end - ln.start);
+    const li = outL.findIndex((l) => T >= l.start && T < l.end);
+    if (li >= 0 && p.template.subtitle.enabled !== false) drawLine(ctx, W, H, outL[li], st, look, li, T - outL[li].start, outL[li].end - outL[li].start);
+    drawTitle(ctx, W, H, look, st, T);
   };
   const imgs = new Map();
   const imgOf = (url) => { if (!imgs.has(url)) { const i = new Image(); i.src = url; imgs.set(url, i); } return imgs.get(url); };
@@ -175,9 +183,9 @@ export async function renderEditor(el, pid) {
       return html + '</div>';
     },
     subs() {
-      return `<p class="muted small">直接修改文字；用【】框起來的詞會「重點跳色」，例如：這個【真的很重要】。</p>
+      return `<p class="muted small">直接修改文字；用【】框起來的詞會「重點跳色」，例如：這個【真的很重要】。右邊可把這句改成「金句」（畫面中間放大）或「字卡」（上方資訊卡）。</p>
         <div class="row"><button class="btn sm soft" id="rebuild">依目前剪輯重新產生字幕</button></div>
-        ${p.lines.map((l) => `<div class="line-ed"><span class="t">${tmap ? fmtT(tmap.map(l.s)) : fmtT(l.s)}</span><input type="text" data-line="${l.id}" value="${esc(l.text)}"></div>`).join('') || '<p class="muted">沒有字幕</p>'}`;
+        ${p.lines.map((l) => `<div class="line-ed"><span class="t">${tmap ? fmtT(tmap.map(l.s)) : fmtT(l.s)}</span><input type="text" data-line="${l.id}" value="${esc(l.text)}"><select data-kind="${l.id}" class="kind">${[['', '一般'], ['quote', '金句'], ['card', '字卡']].map(([v, n]) => `<option value="${v}" ${(l.kind || '') === v ? 'selected' : ''}>${n}</option>`).join('')}</select></div>`).join('') || '<p class="muted">沒有字幕</p>'}`;
     },
     broll() {
       const vo = voiceover();
@@ -197,6 +205,9 @@ export async function renderEditor(el, pid) {
         ${select('output.fit', '比例不同時', p.template.output.fit, [['blur', '模糊背景'], ['fill', '裁切填滿'], ['fit', '黑邊']])}
         ${select('output.quality', '畫質', p.template.output.quality, [['high', '高（檔案較大）'], ['standard', '標準'], ['small', '小檔案']])}
         <label class="f">字幕樣式</label><select data-k="subtitle.style" id="stsel"></select>
+        ${select('look.palette', '主色', look.palette, Object.entries(PALETTES).map(([k, v]) => [k, v.name]))}
+        <label class="f">開場標題（空白＝不加）</label><input type="text" data-k="look.title.text" value="${esc(look.title.text || '')}">
+        <div id="rolef"></div>
         ${check('subtitle.enabled', '加上字幕', p.template.subtitle.enabled)}
         ${check('audio.normalize', '音量平衡（自動調整人聲大小）', p.template.audio.normalize)}
         ${check('audio.bgm.enabled', '背景音樂（人聲時自動變小聲）', p.template.audio.bgm.enabled)}
@@ -248,6 +259,7 @@ export async function renderEditor(el, pid) {
       };
     }
     if (tab === 'subs') {
+      panel.querySelectorAll('[data-kind]').forEach((sel) => sel.addEventListener('change', async () => { const l = p.lines.find((x) => x.id === sel.dataset.kind); l.kind = sel.value || undefined; l.kind_manual = true; await changed(); }));
       panel.querySelectorAll('[data-line]').forEach((inp) => inp.addEventListener('change', async () => { const l = p.lines.find((x) => x.id === inp.dataset.line); l.text = inp.value; l.edited = true; await changed(); }));
       $('#rebuild').onclick = async () => { if (await confirmSheet('重新產生會覆蓋你修改過的字幕文字，確定？', '重新產生')) { await changed({ lines: true }); mount(); } };
     }
@@ -268,6 +280,8 @@ export async function renderEditor(el, pid) {
       $('#bgmsel').innerHTML += music.map((m) => `<option value="${esc(m.id)}" ${m.id === p.template.audio.bgm.track ? 'selected' : ''}>${esc(m.name)}</option>`).join('');
       const tpls = await listTemplates();
       $('#tplsel').innerHTML = tpls.map((t) => `<option value="${esc(t.id)}" ${t.id === p.template_id ? 'selected' : ''}>${esc(t.name)}</option>`).join('');
+      const fl = await allFonts();
+      $('#rolef').innerHTML = ROLES.map((r) => select('look.fonts.' + r.k, `${r.name}字型（${r.desc}）`, look.fonts[r.k] || '', [['', r.k === 'subtitle' ? '依字幕樣式' : '同一般字幕'], ...fl.map((f) => [f.name, f.label])])).join('');
       bindForm($('#optf'), p.template, async (k) => { await changed({ lines: k === 'subtitle.style' }); if (k === 'output.aspect' || k === 'output.fit') renderEditor(el, pid); });
       $('#applyTpl').onclick = async () => {
         const t = tpls.find((x) => x.id === $('#tplsel').value);

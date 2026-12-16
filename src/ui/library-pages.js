@@ -7,6 +7,7 @@ import { listTemplates, saveTemplate, duplicateTemplate, deleteTemplate, resetTe
 import { BUILTIN_ORDER, FONTS, STYLE_DEFAULTS, builtinStyles } from '../core/presets.js';
 import { drawSubtitle } from '../core/subtitles.js';
 import { loadFont } from '../core/render.js';
+import { allFonts, importFonts, listUserFonts, removeFont, registerUserFonts } from '../core/fonts.js';
 
 const urls = new Map();
 async function urlOf(path) {
@@ -217,7 +218,20 @@ async function renderStyles(el, editId) {
   el.innerHTML = `
     <div class="seg"><button onclick="location.hash='templates'">剪輯模板</button><button class="on">字幕樣式</button></div>
     <section class="card"><p class="muted small">點選樣式即可修改字型、大小、顏色、外框、陰影、位置與重點顏色。</p><button class="btn sm" id="new">＋ 新增樣式</button></section>
+    <section class="card"><h3>我的字型</h3>
+      <p class="muted small">可匯入購買的字型（例如 jf 金萱、粗線體）。請先把字型檔（.ttf／.otf／.woff）存到 iPhone「檔案」App，再按匯入。字型只存在這支手機，不會上傳。（iPhone 系統裡安裝的字型，網頁讀不到，所以需要匯入檔案。）</p>
+      ${(await listUserFonts()).map((f) => `<div class="row" style="padding:6px 0;border-bottom:1px dashed var(--line)"><span class="grow" style="font-family:'${esc(f.name)}';font-size:20px">${esc(f.name)}　字幕預覽 Aa</span><button class="btn sm line" data-delfont="${esc(f.id)}">刪除</button></div>`).join('') || '<p class="muted small">還沒有匯入字型</p>'}
+      <button class="btn sm" id="impfont" style="margin-top:8px">＋ 匯入字型檔</button></section>
     <div class="agrid wide">${Object.values(styles).map((s) => `<div class="stylebox" data-id="${esc(s.id)}"><canvas></canvas><div class="row"><b class="grow">${esc(s.name)}</b>${s.builtin ? '' : '<span class="tag ai">自訂</span>'}</div></div>`).join('')}</div>`;
+  await registerUserFonts();
+  $('#impfont').onclick = async () => {
+    const fs = await pickFiles('.ttf,.otf,.woff,.woff2,.ttc,font/*', true);
+    if (!fs.length) return;
+    const r = await importFonts(fs);
+    toast(r.added.length ? `已匯入：${r.added.join('、')}` : '沒有匯入（格式不支援或已匯入過）');
+    renderStyles(el);
+  };
+  el.querySelectorAll('[data-delfont]').forEach((b) => b.addEventListener('click', async (e) => { e.stopPropagation(); if (await confirmSheet('刪除這個字型？', '刪除', true)) { await removeFont(b.dataset.delfont); renderStyles(el); } }));
   for (const box of $$('.stylebox', el)) {
     const st = styles[box.dataset.id];
     await loadFont(st, SAMPLE.text);
@@ -236,7 +250,7 @@ async function styleEditor(el, src) {
     <div class="stage" style="aspect-ratio:9/16;max-height:52vh;margin:0 auto 10px"><canvas id="pv" style="width:100%;height:100%"></canvas></div>
     <section class="card" id="f">
       <label class="f">樣式名稱</label><input type="text" data-k="name" value="${esc(st.name)}">
-      ${select('font', '字型', st.font, FONTS.map((f) => [f.name, f.label]))}
+      ${select('font', '字型', st.font, (await allFonts()).map((f) => [f.name, f.label]))}
       ${check('bold', '粗體', st.bold)}
       ${slider('size', '字體大小', st.size, 36, 120, 2)}
       ${slider('max_chars', '每行最多幾個字', st.max_chars, 6, 22, 1)}
